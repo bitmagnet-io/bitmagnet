@@ -1,6 +1,8 @@
 package fts_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/bitmagnet-io/bitmagnet/internal/database/fts"
@@ -48,4 +50,37 @@ func TestParseTsvector(t *testing.T) {
 			assert.Equal(t, test.wantStr, got.String())
 		})
 	}
+}
+
+func TestTsvectorAddTextPostgresLimits(t *testing.T) {
+	t.Parallel()
+
+	fileNames := func(format string, n int) string {
+		names := make([]string, 0, n)
+		for i := range n {
+			names = append(names, fmt.Sprintf(format, i))
+		}
+
+		return strings.Join(names, " ")
+	}
+
+	tsv := fts.Tsvector{}
+	tsv.AddText("title "+strings.Repeat("a", 2047), fts.TsvectorWeightA)
+	assert.Len(t, tsv, 1, "a too long word is skipped")
+
+	tsv.AddText(fileNames("file%06d", 100_000), fts.TsvectorWeightD)
+
+	size := 0
+	for lexeme, positions := range tsv {
+		size += len(lexeme) + 3 + 2*len(positions)
+	}
+
+	assert.Contains(t, tsv, "title")
+	assert.LessOrEqual(t, size, 1<<20-1)
+	assert.Greater(t, size, 1_000_000)
+
+	// repeated words only take space up to the last position
+	tsv = fts.Tsvector{}
+	tsv.AddText(fileNames("img%06d scan page", 70_000), fts.TsvectorWeightD)
+	assert.Len(t, tsv, 70_002)
 }

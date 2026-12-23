@@ -32,6 +32,14 @@ type TsvectorLabel struct {
 
 type Tsvector map[string]map[int]TsvectorWeight
 
+// Limits of a PostgreSQL tsvector. Its size in bytes is, for every lexeme, the length, up to 1 byte of padding and a
+// 2 byte count, plus 2 bytes for each position. Any later position is stored as the last one.
+const (
+	maxTsvectorSize     = 1<<20 - 1
+	maxTsvectorLexeme   = 2046
+	maxTsvectorPosition = 1<<14 - 1
+)
+
 func (v Tsvector) Copy() Tsvector {
 	c := Tsvector{}
 	for lexeme, labels := range v {
@@ -206,10 +214,14 @@ func isWeight(r rune) bool {
 	return r == 'A' || r == 'B' || r == 'C' || r == 'D'
 }
 
+// AddText adds the words of text, leaving out what PostgreSQL wouldn't accept.
 func (v Tsvector) AddText(text string, weight TsvectorWeight) {
 	nextPos := 1
+	size := 0
 
-	for _, pls := range v {
+	for lexeme, pls := range v {
+		size += len(lexeme) + 3 + 2*len(pls)
+
 		for pos := range pls {
 			if pos >= nextPos {
 				nextPos = pos + 1
@@ -222,12 +234,27 @@ func (v Tsvector) AddText(text string, weight TsvectorWeight) {
 	}
 
 	for _, lexeme := range TokenizeFlat(text) {
+		pos := min(nextPos, maxTsvectorPosition)
+		nextPos++
+
+		if _, ok := v[lexeme][pos]; ok || len(lexeme) > maxTsvectorLexeme {
+			continue
+		}
+
+		size += 2
+		if _, ok := v[lexeme]; !ok {
+			size += len(lexeme) + 3
+		}
+
+		if size > maxTsvectorSize {
+			return
+		}
+
 		if _, ok := v[lexeme]; !ok {
 			v[lexeme] = make(map[int]TsvectorWeight)
 		}
 
-		v[lexeme][nextPos] = weight
-		nextPos++
+		v[lexeme][pos] = weight
 	}
 }
 
