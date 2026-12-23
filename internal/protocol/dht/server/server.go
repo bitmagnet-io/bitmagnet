@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -90,9 +91,7 @@ func (s *server) read(ctx context.Context) {
 			continue
 		}
 
-		var msg dht.Msg
-
-		err = bencode.Unmarshal(buffer[:n], &msg)
+		msg, err := decodeMsg(buffer[:n])
 		if err != nil {
 			s.logger.Debugw("could not unmarshal packet data", "error", err)
 			continue
@@ -110,6 +109,18 @@ func (s *server) read(ctx context.Context) {
 			go s.handleResponse(recvMsg)
 		}
 	}
+}
+
+func decodeMsg(data []byte) (msg dht.Msg, err error) {
+	d := bencode.NewDecoder(bytes.NewReader(data))
+	// The decoder allocates a string's announced length before reading it, by default up to 128 MiB.
+	d.MaxStrLen = int64(len(data))
+
+	if err = d.Decode(&msg); err == nil {
+		err = d.ReadEOF()
+	}
+
+	return msg, err
 }
 
 func (s *server) handleQuery(ctx context.Context, msg dht.RecvMsg) {
@@ -151,7 +162,11 @@ func (s *server) handleResponse(msg dht.RecvMsg) {
 	s.mutex.Unlock()
 
 	if ok {
-		ch <- msg
+		// Query only reads one response, so waiting to send a duplicate would block forever.
+		select {
+		case ch <- msg:
+		default:
+		}
 	}
 }
 
