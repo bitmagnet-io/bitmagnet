@@ -3,6 +3,7 @@ package dht
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"net"
 	"net/netip"
 	"strconv"
@@ -34,6 +35,10 @@ func (a NodeAddr) String() string {
 }
 
 func (a *NodeAddr) UnmarshalBinary(b []byte) error {
+	if len(b) < 2 {
+		return fmt.Errorf("node address has wrong length: %d", len(b))
+	}
+
 	a.IP = make(net.IP, len(b)-2)
 	copy(a.IP, b[:len(b)-2])
 	a.Port = int(binary.BigEndian.Uint16(b[len(b)-2:]))
