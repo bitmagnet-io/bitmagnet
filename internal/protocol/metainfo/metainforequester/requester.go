@@ -227,6 +227,10 @@ type extDict struct {
 
 const maxMetadataSize = 10 * 1024 * 1024
 
+// maxExMessageSize is far above a 16 KiB metadata piece plus its header. The bencode decoder recurses once per
+// nesting level, so several MiB of nested lists would overflow the stack, which ends the process.
+const maxExMessageSize = 128 * 1024
+
 func exHandshake(rw io.ReadWriter) (metadataSize uint, utMetadata uint8, err error) {
 	if _, writeErr := rw.Write([]byte("\x00\x00\x00\x1a\x14\x00d1:md11:ut_metadatai1eee")); err != nil {
 		err = writeErr
@@ -338,11 +342,15 @@ func readAllPieces(r io.Reader, metadataSize uint) ([]byte, error) {
 				return nil, errors.New("receivedSize > metadataSize")
 			}
 
+			// The index comes from the peer; bound it before multiplying, so that the offset can't
+			// overflow.
 			piece := rExtDict.Piece
-			copy(
-				metadataBytes[piece*int(math.Pow(2, 14)):piece*int(math.Pow(2, 14))+len(metadataPiece)],
-				metadataPiece,
-			)
+			if piece < 0 || piece > int(metadataSize)/(16*1024) ||
+				piece*16*1024+len(metadataPiece) > int(metadataSize) {
+				return nil, errors.New("metadata piece index out of range")
+			}
+
+			copy(metadataBytes[piece*16*1024:], metadataPiece)
 		}
 	}
 
@@ -361,6 +369,10 @@ func readExMessage(r io.Reader) ([]byte, error) {
 		}
 		// We are interested only in extension messages, whose first byte is always 20
 		if rMessage[0] == byte(peer_protocol.Extended) {
+			if len(rMessage) > maxExMessageSize {
+				return nil, errors.New("extension message is too long")
+			}
+
 			return rMessage, nil
 		}
 	}
