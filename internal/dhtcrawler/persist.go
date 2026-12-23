@@ -2,6 +2,7 @@ package dhtcrawler
 
 import (
 	"context"
+	"database/sql/driver"
 	"time"
 
 	"github.com/bitmagnet-io/bitmagnet/internal/database/dao"
@@ -10,7 +11,6 @@ import (
 	"github.com/bitmagnet-io/bitmagnet/internal/protocol"
 	"github.com/bitmagnet-io/bitmagnet/internal/protocol/metainfo"
 	"github.com/prometheus/client_golang/prometheus"
-	"gorm.io/gen"
 	"gorm.io/gorm/clause"
 )
 
@@ -221,15 +221,22 @@ func (c *crawler) runPersistSources(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case scrapes := <-c.persistSources.Out():
+			// torrents can be deleted while waiting here, and a missing one would fail the whole insert:
+			hashSet, findErr := c.findExistingTorrents(ctx, scrapes)
+			if findErr != nil {
+				c.logger.Errorf("error finding torrents for sources: %s", findErr.Error())
+				continue
+			}
+
 			srcs := make([]*model.TorrentsTorrentSource, 0, len(scrapes))
 
-			hashSet := make(map[protocol.ID]struct{}, len(scrapes))
 			for _, s := range scrapes {
-				if _, ok := hashSet[s.infoHash]; ok {
+				if _, ok := hashSet[s.infoHash]; !ok {
 					continue
 				}
 
-				hashSet[s.infoHash] = struct{}{}
+				// skip any duplicates:
+				delete(hashSet, s.infoHash)
 
 				if src, err := createTorrentSourceModel(s); err != nil {
 					c.logger.Errorf("error creating torrent source model: %s", err.Error())
@@ -253,11 +260,6 @@ func (c *crawler) runPersistSources(ctx context.Context) {
 						string(c.dao.TorrentsTorrentSource.UpdatedAt.ColumnName()),
 					}),
 				},
-			).Where(
-				// check that the torrent record hasn't been deleted:
-				gen.Exists(c.dao.WithContext(ctx).Torrent.Where(
-					c.dao.Torrent.InfoHash.EqCol(c.dao.TorrentsTorrentSource.InfoHash),
-				)),
 			).CreateInBatches(srcs, 100); persistErr != nil {
 				c.logger.Errorf("error persisting torrent sources: %s", persistErr.Error())
 			} else {
@@ -266,6 +268,32 @@ func (c *crawler) runPersistSources(ctx context.Context) {
 			}
 		}
 	}
+}
+
+func (c *crawler) findExistingTorrents(
+	ctx context.Context,
+	scrapes []infoHashWithScrape,
+) (map[protocol.ID]struct{}, error) {
+	infoHashes := make([]driver.Valuer, 0, len(scrapes))
+	for _, s := range scrapes {
+		infoHashes = append(infoHashes, s.infoHash)
+	}
+
+	torrents, err := c.dao.WithContext(ctx).Torrent.Select(
+		c.dao.Torrent.InfoHash,
+	).Where(
+		c.dao.Torrent.InfoHash.In(infoHashes...),
+	).Find()
+	if err != nil {
+		return nil, err
+	}
+
+	existing := make(map[protocol.ID]struct{}, len(torrents))
+	for _, t := range torrents {
+		existing[t.InfoHash] = struct{}{}
+	}
+
+	return existing, nil
 }
 
 func createTorrentSourceModel(
