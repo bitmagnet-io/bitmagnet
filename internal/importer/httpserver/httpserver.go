@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bitmagnet-io/bitmagnet/internal/httpserver"
@@ -71,6 +72,11 @@ func (b builder) handle(ctx *gin.Context, i importer.Importer) {
 	ai := i.New(ctx, importer.Info{
 		ID: importID,
 	})
+	// Also on the error paths: drain first, or items that were already accepted would be lost.
+	defer func() {
+		ai.Drain()
+		_ = ai.Close()
+	}()
 
 	var currentLine []rune
 
@@ -79,6 +85,10 @@ func (b builder) handle(ctx *gin.Context, i importer.Importer) {
 		_, _ = fmt.Fprintf(ctx.Writer, "%d items imported\n", count)
 	}
 	addItem := func() error {
+		if strings.TrimSpace(string(currentLine)) == "" {
+			return nil
+		}
+
 		item := importer.Item{}
 		// todo: Fix this
 		//nolint:musttag
