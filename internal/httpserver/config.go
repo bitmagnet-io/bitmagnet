@@ -13,7 +13,8 @@ type CorsConfig struct {
 	// An origin may contain a wildcard (*) to replace 0 or more characters
 	// (i.e.: http://*.domain.com). Usage of wildcards implies a small performance penalty.
 	// Only one wildcard can be used per origin.
-	// Default value is ["*"]
+	// Requests that change data are rejected when they come from any other website.
+	// Default value is ["http://localhost:*"], for the web UI's development server.
 	AllowedOrigins []string
 	// AllowedMethods is a list of methods the client is allowed to use with
 	// cross-domain requests. Default value is simple methods (HEAD, GET and POST).
@@ -54,7 +55,7 @@ func NewDefaultConfig() Config {
 		GinMode:      "release",
 		// todo review
 		Cors: CorsConfig{
-			AllowedOrigins: []string{"*"},
+			AllowedOrigins: []string{"http://localhost:*"},
 			AllowedHeaders: []string{"*"},
 			Debug:          true,
 		},
