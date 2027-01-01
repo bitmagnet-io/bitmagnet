@@ -2,6 +2,7 @@ package dhtcrawler
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/bitmagnet-io/bitmagnet/internal/database/dao"
@@ -66,6 +67,8 @@ func (c *crawler) runPersistTorrents(ctx context.Context) {
 				if t, err := createTorrentModel(
 					i.infoHash, i.metaInfo, c.savePieces, c.saveFilesThreshold); err != nil {
 					c.logger.Errorf("error creating torrent model: %s", err.Error())
+					// not persisted, so it must not be forwarded to the scrape channel:
+					delete(hashMap, i.infoHash)
 				} else {
 					for _, f := range t.Files {
 						fc := f
@@ -153,6 +156,10 @@ func createTorrentModel(
 	savePieces bool,
 	saveFilesThreshold uint,
 ) (model.Torrent, error) {
+	if err := validateLengths(info); err != nil {
+		return model.Torrent{}, err
+	}
+
 	name := info.BestName()
 
 	private := false
@@ -209,6 +216,27 @@ func createTorrentModel(
 			},
 		},
 	}, nil
+}
+
+// validateLengths rejects meta info with a negative file length or total length.
+// Lengths are decoded from peer-supplied data as signed integers; a negative value would be converted to a huge
+// unsigned size that is out of range for the database, failing the insert of the whole batch of torrents.
+func validateLengths(info metainfo.Info) error {
+	if info.Length < 0 {
+		return errors.New("meta info has a negative length")
+	}
+
+	for _, file := range info.Files {
+		if file.Length < 0 {
+			return errors.New("meta info has a file with a negative length")
+		}
+	}
+
+	if info.TotalLength() < 0 {
+		return errors.New("meta info has a negative total length")
+	}
+
+	return nil
 }
 
 const classifyBatchSize = 100
