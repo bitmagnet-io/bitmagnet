@@ -78,3 +78,36 @@ func (h *hash) Peers() []HashPeer {
 func (h *hash) Dropped() bool {
 	return h.droppedReason != nil
 }
+
+// hashSnapshot is an immutable copy of a hash, taken while the table lock is held,
+// that is safe to read after the lock has been released.
+type hashSnapshot struct {
+	id      ID
+	peers   []HashPeer
+	dropped bool
+}
+
+var _ Hash = hashSnapshot{}
+
+func (h *hash) snapshot() hashSnapshot {
+	return hashSnapshot{
+		id:      h.ID(),
+		peers:   h.Peers(),
+		dropped: h.Dropped(),
+	}
+}
+
+func (s hashSnapshot) ID() ID {
+	return s.id
+}
+
+func (s hashSnapshot) Peers() []HashPeer {
+	peers := make([]HashPeer, len(s.peers))
+	copy(peers, s.peers)
+
+	return peers
+}
+
+func (s hashSnapshot) Dropped() bool {
+	return s.dropped
+}
