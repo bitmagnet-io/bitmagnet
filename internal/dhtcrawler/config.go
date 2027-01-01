@@ -28,7 +28,7 @@ func NewDefaultConfig() Config {
 	return Config{
 		ScalingFactor:                10,
 		BootstrapNodes:               defaultBootstrapNodes,
-		ReseedBootstrapNodesInterval: time.Minute,
+		ReseedBootstrapNodesInterval: time.Minute * 10,
 		SaveFilesThreshold:           100,
 		SavePieces:                   false,
 		RescrapeThreshold:            time.Hour * 24 * 30,
