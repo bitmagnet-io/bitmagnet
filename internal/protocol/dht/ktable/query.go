@@ -83,10 +83,11 @@ type GetHashOrClosestNodes struct {
 }
 
 func (c GetHashOrClosestNodes) execReturn(t *table) GetHashOrClosestNodesResult {
-	h, ok := t.hashes.get(c.ID)
+	// the result is read after the table lock is released, so it must not expose the live hash
+	h, ok := t.hashes.items[c.ID]
 	if ok {
 		return GetHashOrClosestNodesResult{
-			Hash:  h,
+			Hash:  h.snapshot(),
 			Found: true,
 		}
 	}
