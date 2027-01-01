@@ -127,7 +127,11 @@ func (c *crawler) runPersistTorrents(ctx context.Context) {
 						return err
 					}
 				}
-				return tx.WithContext(ctx).QueueJob.CreateInBatches(queueJobsToPersist, 10)
+				// a pending job with the same fingerprint already covers these hashes,
+				// so a conflict must not roll back the whole batch:
+				return tx.WithContext(ctx).QueueJob.Clauses(clause.OnConflict{
+					DoNothing: true,
+				}).CreateInBatches(queueJobsToPersist, 10)
 			}); persistErr != nil {
 				c.logger.Errorf("error persisting torrents: %s", persistErr)
 			} else {
