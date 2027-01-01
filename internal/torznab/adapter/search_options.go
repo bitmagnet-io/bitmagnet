@@ -156,15 +156,8 @@ func searchRequestToQueryOptions(r torznab.SearchRequest) ([]query.Option, error
 			imdbID = "tt" + imdbID
 		}
 
-		var ct model.ContentType
-		if r.Type != torznab.FunctionTV {
-			ct = model.ContentTypeMovie
-		} else if r.Type != torznab.FunctionMovie {
-			ct = model.ContentTypeTvShow
-		}
-
 		options = append(options, query.Where(search.ContentAlternativeIdentifierCriteria(model.ContentRef{
-			Type:   ct,
+			Type:   idSearchContentType(r.Type),
 			Source: "imdb",
 			ID:     imdbID,
 		})))
@@ -173,15 +166,8 @@ func searchRequestToQueryOptions(r torznab.SearchRequest) ([]query.Option, error
 	if r.TMDBID.Valid {
 		tmdbID := r.TMDBID.String
 
-		var ct model.ContentType
-		if r.Type != torznab.FunctionTV {
-			ct = model.ContentTypeMovie
-		} else if r.Type != torznab.FunctionMovie {
-			ct = model.ContentTypeTvShow
-		}
-
 		options = append(options, query.Where(search.ContentCanonicalIdentifierCriteria(model.ContentRef{
-			Type:   ct,
+			Type:   idSearchContentType(r.Type),
 			Source: "tmdb",
 			ID:     tmdbID,
 		})))
@@ -205,4 +191,18 @@ func searchRequestToQueryOptions(r torznab.SearchRequest) ([]query.Option, error
 	}
 
 	return options, nil
+}
+
+// idSearchContentType returns the content type that an imdbid or tmdbid parameter refers to.
+// Only the movie and tvsearch functions imply a type; for a general search the ID may belong to either,
+// so the type is left unset and the ID is matched against both.
+func idSearchContentType(fn string) model.ContentType {
+	switch fn {
+	case torznab.FunctionMovie:
+		return model.ContentTypeMovie
+	case torznab.FunctionTV:
+		return model.ContentTypeTvShow
+	default:
+		return ""
+	}
 }
