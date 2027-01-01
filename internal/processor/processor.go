@@ -158,8 +158,12 @@ func (c processor) Process(ctx context.Context, params MessageParams) error {
 
 	wg.Wait()
 
+	// torrents that the classifier marked for deletion must still be deleted when no other torrent in the batch
+	// was classified successfully:
+	nothingToPersist := len(tcs) == 0 && len(infoHashesToDelete) == 0
+
 	if len(failedHashes) > 0 {
-		if len(tcs) == 0 {
+		if nothingToPersist {
 			return errors.Join(errs...)
 		}
 
@@ -180,7 +184,7 @@ func (c processor) Process(ctx context.Context, params MessageParams) error {
 		}
 	}
 
-	if len(tcs) == 0 {
+	if nothingToPersist {
 		return nil
 	}
 
